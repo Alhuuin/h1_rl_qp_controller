@@ -1,9 +1,16 @@
-mc_rtc new RL-QP controller template
-==
+<p align="center">
+  <a>
+    <img src="ext/image/logo.png" alt="logo" width="300">
+  </a>
+</p>
 
-This project is a template for a new RL-QP controller project wihtin [mc_rtc].
+---
 
-The goal of this template is to help users deploy reinforcement learning (RL) policies within a Quadratic Programming (QP) framework augmented with Control Barrier Functions (CBFs). This combination is enforcing physical and safety constraints, including:
+# mc_rtc RL-QP Controller for H1
+
+This repository provides an adaptation of the **mc_rtc RL-QP Controller Template** for the **Unitree H1** humanoid robot.
+
+The goal of this repository is to help users deploy reinforcement learning (RL) policies within a Quadratic Programming (QP) framework augmented with Control Barrier Functions (CBFs). This combination is enforcing physical and safety constraints, including:
 
 * Joint position limits
 * Joint velocity limits
@@ -12,130 +19,89 @@ The goal of this template is to help users deploy reinforcement learning (RL) po
 
 Further details are available in:
 
-[*Safe Execution of RL Policies via Acceleration-based CBF-QP Constraint Enforcement for Real-World Robotic Deployments*](https://hal.science/hal-05362571)
-
+> *Safe Execution of RL Policies via Acceleration-based CBF-QP Constraint Enforcement for Real-World Robotic Deployments*  
+> https://hal.science/hal-05362571
 
 It comes with:
 - a CMake project that can build a controller in [mc_rtc], the project can be put within [mc_rtc] source-tree for easier updates
 - clang-format files
 - automated GitHub Actions builds on three major platforms
 
-Quick start
---
+Currently only ONNX format policies are supported.
 
-1. Renaming the controller from `H1RLQPController` to `MyController`. In a shell (Git Bash on Windows, replace sed with gsed on macOS):
+## Documentation
+
+The complete documentation, including the controller architecture, observation system, policy configuration, adaptation guide and API reference, is available at:
+
+**https://alhuuin.github.io/rl-qp-controller.github.io/**
+
+The documentation also includes practical guides for adapting the controller to new robots and examples.
+
+The H1 repository follows the architecture described there and only implements the robot-specific adaptations.
+
+## Repository-specific features
+
+Compared to the generic template, this repository provides:
+
+- Unitree H1 robot integration;
+- H1 joint groups and conventions;
+- standing and walking example policies;
+- H1-specific observation configuration;
+- adapted observers
+- limit monitoring.
+
+## H1-specific implementation
+
+The H1 controller intentionally keeps a minimal execution flow.
+
+### Single-state architecture
+
+Unlike robots requiring a dedicated startup phase, the H1 implementation starts directly in the RL execution state. No dedicated non-RL initialization state is used.
+
+### Observer pipeline
+
+The H1 implementation extends the template with several robot-specific observers.
+
+In particular, it provides:
+
+- encoder velocity observations;
+- floating-base estimation;
+- the Tilt observer;
+- momentum-based external force estimation.
+
+The Tilt observer requires the controller to register the `anchorFrameFunction` callback in the datastore. This repository provides a complete implementation of that callback.
+
+The external force observer is configured for robots **without dedicated force/torque sensors** using a momentum-based estimator and commanded joint torques.
+
+### Policies
+
+The template example policies have been replaced by H1 policies.
+
+The repository currently provides:
+
+- `standing_h1`
+- `walking_h1`
+- `walking_better_h1`
+
+The default policy is `standing_h1`.
+
+Policy configuration follows exactly the format described in the documentation.
+
+### Limit monitoring
+
+Joint-limit monitoring is performed from the measured robot state (`realRobot`) rather than the control robot.
+
+## Building
 
 ```bash
-sed -i -e's/H1RLQPController/MyController/g' `find . -not -path '*/.*' -type f`
-git mv src/H1RLQPController.cpp src/MyController.cpp
-git mv src/H1RLQPController.h src/MyController.h
-git mv src/states/H1RLQPController_Initial.cpp src/states/MyController_Initial.cpp
-git mv src/states/H1RLQPController_Initial.h src/states/MyController_Initial.h
-git mv etc/H1RLQPController.in.yaml etc/MyController.in.yaml
+mkdir -p build && cd build
+cmake .. -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build . -j
+sudo cmake --install .
 ```
 
-2. You can customize the project name in vcpkg.json as well, note that this must follow [vcpkg manifest rules](https://github.com/microsoft/vcpkg/blob/master/docs/users/manifests.md)
-
-2. Build and install the project
-
-3. Run using your [mc_rtc] interface of choice, and setting `Enabled` to `MyController`
+After installation, enable `H1RLQPController` in **mc_rtc**.
 
 ---
-
-## Tutorial: Deploying your own RL policy
-
-### Step 1 — Export your policy to ONNX
-
-Place the `.onnx` file somewhere accessible and set `policy_path` in the YAML
-config.
-
-### Step 2 — Fill in the YAML config
-
-Edit `etc/MyController.in.yaml`. Each entry under `policies` corresponds to
-one ONNX file (indexed by `default_policy_index`):
-
-```yaml
-policy_path: ["my_policy.onnx"]
-default_policy_index: 0
-
-policies:
-  - use_QP: true
-    frequency_hz: 50.0         # Alternatively: period_s: 0.02
-    physics_step_size: 0.0025   # Controller runs at 400 Hz
-    pd_gains_ratio: 1.0
-
-    # Per-joint action scale: typically effort_limit / Kp
-    action_scale:
-      joint_a: 0.88
-      joint_b: 0.57
-      # ...
-
-    # PD gains matching those used during RL training
-    kp:
-      joint_a: 112.6
-      joint_b: 417.2
-      # ...
-    kd:
-      joint_a: 17.9
-      joint_b: 66.4
-      # ...
-
-    # Default/reference pose used during training (radians)
-    # A zero policy output commands this pose
-    q0:
-      joint_a: 0.0
-      joint_b: 0.872   # 50°
-      # ...
-
-    # Order of joints in the policy's action vector
-    ref_joint_order:
-      - "joint_a"
-      - "joint_b"
-      # ...
-```
-
-### Step 3 — Implement the observation
-
-Open `src/utils.cpp` and fill in `getCurrentObservation()` for your policy
-index. The observation must exactly match the training environment.
-
-Then implement `initializeRLObservation()` in `H1RLQPController.cpp` to
-populate index 0 of each buffer from the current robot state.
-
-Example for a policy with history_length=5 can be found in the commented parts of the code.
-
-### Step 4 — Tune CBF parameters
-
-The CBF gains control how aggressively the QP enforces safety constraints.
-Start with the defaults and increase if limits are breached.
-Enable limit monitoring from the GUI ("Toggle print joint limits") to see
-which constraints are being approached.
-
-### Step 5 — Test without QP first
-
-Set `use_QP: false` in the config (or toggle from the GUI) to apply torques
-directly without the QP safety layer. This is useful to:
-- Verify the observation and action pipeline is correct
-- Compare behavior with and without CBF corrections
-
-Once the policy runs correctly without QP, enable it for safe deployment.
-
----
-
-## Control flow summary
-
-```
-Every controller timestep (physics_step_size):
-├── If syncTime >= policyStepSize:
-│   ├── observation = getCurrentObservation()
-│   ├── action      = rlPolicy->predict(observation)
-│   ├── q_rl        = action * actionScale + q_zero
-│   └── syncTime    = 0
-│
-├── τ = Kp*(q_rl - q) - Kd*q̇
-│
-├── useQP=true:  τ → TorqueJointTask → CBF-QP → robot
-└── useQP=false: τ → robot (direct)
-```
 
 [mc_rtc]: https://jrl-umi3218.github.io/mc_rtc/
