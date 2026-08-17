@@ -10,6 +10,9 @@ control:
   pd_gains_ratio: 0.9
   frequency_hz: 50.0
   command_speed: 0.4
+  vel_cmd_speed:
+    xy: 0.4
+    yaw: 0.4
 
   kp:
     left_hip_yaw_joint: 200.0
